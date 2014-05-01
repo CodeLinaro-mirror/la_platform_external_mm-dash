@@ -63,7 +63,7 @@ namespace android {
 
 template<class T>
 static void InitOMXParams(T *params) {
-    params->nSize = sizeof(T);
+    params->nSize = (OMX_U32)sizeof(T);
     params->nVersion.s.nVersionMajor = 1;
     params->nVersion.s.nVersionMinor = 0;
     params->nVersion.s.nRevision = 0;
@@ -724,7 +724,7 @@ status_t DashCodec::allocateOutputBuffersFromNativeWindow() {
         // If an error occurred while dequeuing we need to cancel any buffers
         // that were dequeued.
         cancelStart = 0;
-        cancelEnd = mBuffers[kPortIndexOutput].size();
+        cancelEnd = (OMX_U32)mBuffers[kPortIndexOutput].size();
     } else {
         // Return the required minimum undequeued buffers to the native window.
         cancelStart = bufferCount - minUndequeuedBuffers;
@@ -1175,6 +1175,12 @@ status_t DashCodec::configureCodec(
             DC_MSG_MEDIUM("[%s] storeMetaDataInBuffers succeeded", mComponentName.c_str());
             mStoreMetaDataInOutputBuffers = true;
         }
+
+        int32_t push;
+        if (msg->findInt32("push-blank-buffers-on-shutdown", &push)
+                && push != 0) {
+            mFlags |= kFlagPushBlankBuffersToNativeWindowOnShutdown;
+        }
       }
     if (!strncasecmp(mime, "video/", 6)) {
         if (encoder) {
@@ -1297,7 +1303,7 @@ status_t DashCodec::setMinBufferSize(OMX_U32 portIndex, size_t size) {
         return OK;
     }
 
-    def.nBufferSize = size;
+    def.nBufferSize = (OMX_U32)size;
 
     err = mOMX->setParameter(
             mNode, OMX_IndexParamPortDefinition, &def, sizeof(def));
@@ -1954,7 +1960,7 @@ status_t DashCodec::setupMPEG4EncoderParameters(const sp<AMessage> &msg) {
     mpeg4type.nAllowedPictureTypes =
         OMX_VIDEO_PictureTypeI | OMX_VIDEO_PictureTypeP;
 
-    mpeg4type.nPFrames = setPFramesSpacing(iFrameInterval, frameRate);
+    mpeg4type.nPFrames = setPFramesSpacing(iFrameInterval, (int32_t)frameRate);
     if (mpeg4type.nPFrames == 0) {
         mpeg4type.nAllowedPictureTypes = OMX_VIDEO_PictureTypeI;
     }
@@ -2031,7 +2037,7 @@ status_t DashCodec::setupH263EncoderParameters(const sp<AMessage> &msg) {
     h263type.nAllowedPictureTypes =
         OMX_VIDEO_PictureTypeI | OMX_VIDEO_PictureTypeP;
 
-    h263type.nPFrames = setPFramesSpacing(iFrameInterval, frameRate);
+    h263type.nPFrames = setPFramesSpacing(iFrameInterval, (int32_t)frameRate);
     if (h263type.nPFrames == 0) {
         h263type.nAllowedPictureTypes = OMX_VIDEO_PictureTypeI;
     }
@@ -2136,7 +2142,7 @@ status_t DashCodec::setupAVCEncoderParameters(const sp<AMessage> &msg) {
         h264type.bUseHadamard = OMX_TRUE;
         h264type.nRefFrames = 1;
         h264type.nBFrames = 0;
-        h264type.nPFrames = setPFramesSpacing(iFrameInterval, frameRate);
+        h264type.nPFrames = setPFramesSpacing(iFrameInterval, (int32_t)frameRate);
         if (h264type.nPFrames == 0) {
             h264type.nAllowedPictureTypes = OMX_VIDEO_PictureTypeI;
         }
@@ -2538,8 +2544,8 @@ void DashCodec::sendFormatChange() {
                         DC_MSG_HIGH("Replacing SkipCutBuffer holding %d bytes", prevbufsize);
                     }
                 }
-                mSkipCutBuffer = new SkipCutBuffer(mEncoderDelay * frameSize,
-                                                   mEncoderPadding * frameSize);
+                mSkipCutBuffer = new SkipCutBuffer((int32_t)(mEncoderDelay * frameSize),
+                                                   (int32_t)(mEncoderPadding * frameSize));
             }
 
             if (mChannelMaskPresent) {
@@ -2566,7 +2572,7 @@ void DashCodec::signalError(OMX_ERRORTYPE error, status_t internalError) {
     notify->post();
 }
 
-status_t DashCodec::pushBlankBuffersToNativeWindow() {
+status_t DashCodec::PushBlankBuffersToNativeWindow(sp<ANativeWindow> nativeWindow) {
     status_t err = NO_ERROR;
     ANativeWindowBuffer* anb = NULL;
     int numBufs = 0;
@@ -2575,7 +2581,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
     // We need to reconnect to the ANativeWindow as a CPU client to ensure that
     // no frames get dropped by SurfaceFlinger assuming that these are video
     // frames.
-    err = native_window_api_disconnect(mNativeWindow.get(),
+    err = native_window_api_disconnect(nativeWindow.get(),
             NATIVE_WINDOW_API_MEDIA);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: api_disconnect failed: %s (%d)",
@@ -2583,7 +2589,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
         return err;
     }
 
-    err = native_window_api_connect(mNativeWindow.get(),
+    err = native_window_api_connect(nativeWindow.get(),
             NATIVE_WINDOW_API_CPU);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: api_connect failed: %s (%d)",
@@ -2591,7 +2597,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
         return err;
     }
 
-    err = native_window_set_buffers_geometry(mNativeWindow.get(), 1, 1,
+    err = native_window_set_buffers_geometry(nativeWindow.get(), 1, 1,
             HAL_PIXEL_FORMAT_RGBX_8888);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: set_buffers_geometry failed: %s (%d)",
@@ -2599,7 +2605,15 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
         goto error;
     }
 
-    err = native_window_set_usage(mNativeWindow.get(),
+    err = native_window_set_scaling_mode(nativeWindow.get(),
+                NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW);
+    if (err != NO_ERROR) {
+        DC_MSG_ERROR("error pushing blank_frames: set_scaling_mode failed: %s (%d)",
+              strerror(-err), -err);
+        goto error;
+    }
+
+    err = native_window_set_usage(nativeWindow.get(),
             GRALLOC_USAGE_SW_WRITE_OFTEN);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: set_usage failed: %s (%d)",
@@ -2607,7 +2621,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
         goto error;
     }
 
-    err = mNativeWindow->query(mNativeWindow.get(),
+    err = nativeWindow->query(nativeWindow.get(),
             NATIVE_WINDOW_MIN_UNDEQUEUED_BUFFERS, &minUndequeuedBufs);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: MIN_UNDEQUEUED_BUFFERS query "
@@ -2616,7 +2630,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
     }
 
     numBufs = minUndequeuedBufs + 1;
-    err = native_window_set_buffer_count(mNativeWindow.get(), numBufs);
+    err = native_window_set_buffer_count(nativeWindow.get(), numBufs);
     if (err != NO_ERROR) {
         DC_MSG_ERROR("error pushing blank frames: set_buffer_count failed: %s (%d)",
                 strerror(-err), -err);
@@ -2629,7 +2643,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
     // guaranteed NOT to be currently displayed.
     for (int i = 0; i < numBufs + 1; i++) {
         int fenceFd = -1;
-        err = native_window_dequeue_buffer_and_wait(mNativeWindow.get(), &anb);
+        err = native_window_dequeue_buffer_and_wait(nativeWindow.get(), &anb);
         if (err != NO_ERROR) {
             DC_MSG_ERROR("error pushing blank frames: dequeueBuffer failed: %s (%d)",
                     strerror(-err), -err);
@@ -2656,7 +2670,7 @@ status_t DashCodec::pushBlankBuffersToNativeWindow() {
             goto error;
         }
 
-        err = mNativeWindow->queueBuffer(mNativeWindow.get(),
+        err = nativeWindow->queueBuffer(nativeWindow.get(),
                 buf->getNativeBuffer(), -1);
         if (err != NO_ERROR) {
             DC_MSG_ERROR("error pushing blank frames: queueBuffer failed: %s (%d)",
@@ -2672,18 +2686,18 @@ error:
     if (err != NO_ERROR) {
         // Clean up after an error.
         if (anb != NULL) {
-            mNativeWindow->cancelBuffer(mNativeWindow.get(), anb, -1);
+            nativeWindow->cancelBuffer(nativeWindow.get(), anb, -1);
         }
 
-        native_window_api_disconnect(mNativeWindow.get(),
+        native_window_api_disconnect(nativeWindow.get(),
                 NATIVE_WINDOW_API_CPU);
-        native_window_api_connect(mNativeWindow.get(),
+        native_window_api_connect(nativeWindow.get(),
                 NATIVE_WINDOW_API_MEDIA);
 
         return err;
     } else {
         // Clean up after success.
-        err = native_window_api_disconnect(mNativeWindow.get(),
+        err = native_window_api_disconnect(nativeWindow.get(),
                 NATIVE_WINDOW_API_CPU);
         if (err != NO_ERROR) {
             DC_MSG_ERROR("error pushing blank frames: api_disconnect failed: %s (%d)",
@@ -2691,7 +2705,7 @@ error:
             return err;
         }
 
-        err = native_window_api_connect(mNativeWindow.get(),
+        err = native_window_api_connect(nativeWindow.get(),
                 NATIVE_WINDOW_API_MEDIA);
         if (err != NO_ERROR) {
             DC_MSG_ERROR("error pushing blank frames: api_connect failed: %s (%d)",
@@ -2751,7 +2765,7 @@ DashCodec::BaseState::BaseState(DashCodec *codec, const sp<AState> &parentState)
       mCodec(codec) {
 }
 
-DashCodec::BaseState::PortMode DashCodec::BaseState::getPortMode(OMX_U32 portIndex) {
+DashCodec::BaseState::PortMode DashCodec::BaseState::getPortMode(OMX_U32 /* portIndex */) {
     return KEEP_BUFFERS;
 }
 
@@ -3063,7 +3077,7 @@ void DashCodec::BaseState::onInputBufferFilled(const sp<AMessage> &msg) {
                             mCodec->mNode,
                             bufferID,
                             0,
-                            buffer->size(),
+                            (OMX_U32)buffer->size(),
                             flags,
                             timeUs),
                          (status_t)OK);
@@ -3163,8 +3177,8 @@ bool DashCodec::BaseState::onOMXFillBufferDone(
         size_t rangeOffset, size_t rangeLength,
         OMX_U32 flags,
         int64_t timeUs,
-        void *platformPrivate,
-        void *dataPtr) {
+        void * /*platformPrivate*/,
+        void * /*dataPtr*/) {
     DC_MSG_HIGH("[%s] onOMXFillBufferDone %p time %lld us, flags = 0x%08lx",
          mCodec->mComponentName.c_str(), bufferID, timeUs, flags);
 
@@ -3506,6 +3520,7 @@ bool DashCodec::UninitializedState::onAllocateComponent(const sp<AMessage> &msg)
 
     if (componentName.endsWith(".secure")) {
         mCodec->mFlags |= kFlagIsSecure;
+        mCodec->mFlags |= kFlagPushBlankBuffersToNativeWindowOnShutdown;
     }
 
     mCodec->mQuirks = quirks;
@@ -3781,7 +3796,7 @@ DashCodec::ExecutingState::ExecutingState(DashCodec *codec)
 }
 
 DashCodec::BaseState::PortMode DashCodec::ExecutingState::getPortMode(
-        OMX_U32 portIndex) {
+        OMX_U32 /* portIndex */) {
     return RESUBMIT_BUFFERS;
 }
 
@@ -4165,12 +4180,13 @@ void DashCodec::ExecutingToIdleState::changeStateIfWeOwnAllBuffers() {
         CHECK_EQ(mCodec->freeBuffersOnPort(kPortIndexInput), (status_t)OK);
         CHECK_EQ(mCodec->freeBuffersOnPort(kPortIndexOutput), (status_t)OK);
 
-        if (mCodec->mFlags & kFlagIsSecure && mCodec->mNativeWindow != NULL) {
+        if (mCodec->mFlags & kFlagPushBlankBuffersToNativeWindowOnShutdown
+               && mCodec->mNativeWindow != NULL) {
             // We push enough 1x1 blank buffers to ensure that one of
             // them has made it to the display.  This allows the OMX
             // component teardown to zero out any protected buffers
             // without the risk of scanning out one of those buffers.
-            mCodec->pushBlankBuffersToNativeWindow();
+            PushBlankBuffersToNativeWindow(mCodec->mNativeWindow);
         }
 
         mCodec->changeState(mCodec->mIdleToLoadedState);
