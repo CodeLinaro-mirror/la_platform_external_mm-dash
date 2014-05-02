@@ -194,7 +194,7 @@ void DashPlayer::setDriver(const wp<DashPlayerDriver> &driver) {
     mDriver = driver;
 }
 
-void DashPlayer::setDataSource(const sp<IStreamSource> &source) {
+void DashPlayer::setDataSource(const sp<IStreamSource> &/*source*/) {
     DP_MSG_ERROR("DashPlayer::setDataSource not Implemented...");
 }
 
@@ -225,7 +225,7 @@ status_t DashPlayer::setDataSource(
     }
 }
 
-void DashPlayer::setDataSource(int fd, int64_t offset, int64_t length) {
+void DashPlayer::setDataSource(int /*fd*/, int64_t /*offset*/, int64_t /*length*/) {
    DP_MSG_ERROR("DashPlayer::setDataSource not Implemented...");
 }
 
@@ -325,6 +325,14 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
             /*  TODO: Dynamic disible and reenable of video also requies support    */
             /* from dash source.                                                    */
             DP_MSG_ERROR("kWhatSetVideoNativeWindow");
+
+/*
+              if existing instance mNativeWindow=NULL, just set mNativeWindow to the new value passed
+              postScanSources() called below to handle use case
+                 - Initial valid nativewindow
+                 - first call from app to set nativewindow to null but mVideoDecoder exists. So scansources loop will not be running
+                 - second call to set nativewindow to valid object. Enters below if() portion. Need to trigger scansources to instatiate mVideoDecoder
+            */
             if(mNativeWindow == NULL)
             {
             sp<RefBase> obj;
@@ -344,18 +352,31 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
               break;
             }
 
-            mDeferredActions.push_back(new ShutdownDecoderAction(
-                                       false /* audio */, true /* video */));
+/* Already existing valid mNativeWindow and valid mVideoDecoder
+                 - Perform shutdown sequence
+                 - postScanSources() to instantiate mVideoDecoder with the new native window object.
+               If no mVideoDecoder existed, and new nativewindow set to NULL push blank buffers to native window (embms audio only switch use case)
+            */
 
             sp<RefBase> obj;
             CHECK(msg->findObject("native-window", &obj));
+
+            if(mVideoDecoder == NULL && obj.get() == NULL)
+            {
+              sp<ANativeWindow> nativeWindow = mNativeWindow->getNativeWindow();
+              DashCodec::PushBlankBuffersToNativeWindow(nativeWindow);
+            }
+
+            mDeferredActions.push_back(new ShutdownDecoderAction(
+                                       false /* audio */, true /* video */));
+
             DP_MSG_ERROR("kWhatSetVideoNativeWindow old nativewindow  %p", mNativeWindow.get());
             DP_MSG_ERROR("kWhatSetVideoNativeWindow new nativewindow  %p", obj.get());
 
             mDeferredActions.push_back(
             new SetSurfaceAction(static_cast<NativeWindowWrapper *>(obj.get())));
 
-            if (obj != NULL) {
+            if (obj.get() != NULL) {
             // If there is a new surface texture, instantiate decoders
             // again if possible.
             mDeferredActions.push_back(
@@ -539,7 +560,7 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
                       } else {
                         sp<AMessage> reply;
                         CHECK(codecRequest->findMessage("reply", &reply));
-                        reply->setInt32("err", UNKNOWN_ERROR);
+                        reply->setInt32("err", (status_t)UNKNOWN_ERROR);
                         reply->post();
                       }
                     }
@@ -571,7 +592,7 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
                 DP_MSG_LOW("@@@@:: Dashplayer :: MESSAGE FROM DASHCODEC +++++++++++++++++++++++++++++++ kWhatFlushCompleted");
 
                 Mutex::Autolock autoLock(mLock);
-                bool needShutdown;
+                bool needShutdown = false;
 
                 if (track == kAudio) {
                     CHECK(IsFlushingState(mFlushingAudio, &needShutdown));
@@ -706,7 +727,7 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
                      (track == kVideo && !IsFlushingState(mFlushingVideo)))
                   {
                     DP_MSG_ERROR("@@@@:: Dashplayer :: MESSAGE FROM DASHCODEC +++++++++++++++++++++++++++++++ DashCodec::kWhatError:: %s",track == kAudio ? "audio" : "video");
-                    mRenderer->queueEOS(track, UNKNOWN_ERROR);
+                    mRenderer->queueEOS(track, (status_t)UNKNOWN_ERROR);
                 }
                   else{
                     DP_MSG_ERROR("EOS not queued for %d track", track);
@@ -855,7 +876,7 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
             CHECK(msg->findInt64("seekTimeUs", &seekTimeUs));
 
             DP_MSG_HIGH("kWhatSeek seekTimeUs=%lld us (%.2f secs)",
-                 seekTimeUs, seekTimeUs / 1E6);
+                 seekTimeUs, (double)seekTimeUs / 1E6);
 
             nRet = mSource->seekTo(seekTimeUs);
 
@@ -977,7 +998,7 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
                 {
                   int64_t seekTimeUs = (int64_t)nMin * 1000ll;
 
-                  DP_MSG_HIGH("kWhatSeek seekTimeUs=%lld us (%.2f secs)", seekTimeUs, seekTimeUs / 1E6);
+                  DP_MSG_HIGH("kWhatSeek seekTimeUs=%lld us (%.2f secs)", seekTimeUs, (double)seekTimeUs / 1E6);
 
                   status = mSource->seekTo(seekTimeUs);
                   if (status == OK)
@@ -1530,7 +1551,7 @@ status_t DashPlayer::feedDecoderInputData(int track, const sp<AMessage> &msg) {
     bool dropAccessUnit;
     do {
 
-        status_t err = UNKNOWN_ERROR;
+        status_t err = (status_t)UNKNOWN_ERROR;
 
         if (mIsSecureInputBuffers && track == kVideo) {
             msg->findBuffer("buffer", &accessUnit);
@@ -1851,7 +1872,7 @@ status_t DashPlayer::getParameter(int key, Parcel *reply)
     if (mSource == NULL)
     {
       DP_MSG_ERROR("Source is NULL in getParameter\n");
-      return UNKNOWN_ERROR;
+      return ((status_t)UNKNOWN_ERROR);
     }
     if (key == KEY_DASH_REPOSITION_RANGE)
     {
@@ -1869,6 +1890,10 @@ status_t DashPlayer::getParameter(int key, Parcel *reply)
        {
          DP_MSG_ERROR("DashPlayer::getParameter KEY_DASH_REPOSITION_RANGE err in NOT OK");
        }
+    }
+    else if(key == INVOKE_ID_GET_TRACK_INFO)
+    {
+      err = mSource->getTrackInfo(reply);
     }
     else
     {
@@ -1994,7 +2019,7 @@ void DashPlayer::sendTextPacket(sp<ABuffer> accessUnit,status_t err)
     parcel.writeInt32(KEY_START_TIME);
     parcel.writeInt32((int32_t)(mediaTimeUs / 1000));  // convert micro sec to milli sec
 
-    DP_MSG_HIGH("sendTextPacket Text Track Timestamp (%0.2f) sec",mediaTimeUs / 1E6);
+    DP_MSG_HIGH("sendTextPacket Text Track Timestamp (%0.2f) sec",(double)mediaTimeUs / 1E6);
 
     // Text Sample
     parcel.writeInt32(KEY_STRUCT_TEXT);
@@ -2014,8 +2039,8 @@ void DashPlayer::sendTextPacket(sp<ABuffer> accessUnit,status_t err)
     }
 
     // write size of sample
-    parcel.writeInt32(accessUnit->size());
-    parcel.writeInt32(accessUnit->size());
+    parcel.writeInt32((int32_t)accessUnit->size());
+    parcel.writeInt32((int32_t)accessUnit->size());
     // write sample payload
     parcel.write((const uint8_t *)accessUnit->data(), accessUnit->size());
 
@@ -2106,7 +2131,7 @@ void DashPlayer::prepareSource()
     }
 }
 
-status_t DashPlayer::dump(int fd, const Vector<String16> &args)
+status_t DashPlayer::dump(int fd, const Vector<String16> &/*args*/)
 {
     if(mStats != NULL) {
       mStats->setFileDescAndOutputStream(fd);
