@@ -422,7 +422,6 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
               mSource->start();
             }
 
-
 #ifdef QCOM_WFD_SINK
             if (mSourceType == kWfdSource) {
                 DP_MSG_LOW("creating WFDRenderer in NU player");
@@ -438,10 +437,11 @@ void DashPlayer::onMessageReceived(const sp<AMessage> &msg) {
 #ifdef QCOM_WFD_SINK
             }
 #endif /* QCOM_WFD_SINK */
-               // for qualcomm statistics profiling
-                mStats = new DashPlayerStats();
-                mRenderer->registerStats(mStats);
-                looper()->registerHandler(mRenderer);
+
+            //statistics profiling
+            mStats = new DashPlayerStats();
+            mRenderer->registerStats(mStats);
+            looper()->registerHandler(mRenderer);
 
             postScanSources();
             break;
