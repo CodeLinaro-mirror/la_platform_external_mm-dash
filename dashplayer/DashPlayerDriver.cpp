@@ -16,12 +16,9 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "DashPlayerDriver"
-#include <utils/Log.h>
 
 #include "DashPlayerDriver.h"
-
 #include "DashPlayer.h"
-
 #include <media/stagefright/foundation/ADebug.h>
 #include <media/stagefright/foundation/ALooper.h>
 
@@ -85,11 +82,11 @@ status_t DashPlayerDriver::setDataSource(
         const char *url, const KeyedVector<String8, String8> *headers) {
     CHECK_EQ((int)mState, (int)UNINITIALIZED);
 
-    mPlayer->setDataSource(url, headers);
+    status_t ret = mPlayer->setDataSource(url, headers);
 
     mState = STOPPED;
 
-    return OK;
+    return ret;
 }
 
 status_t DashPlayerDriver::setDataSource(int fd, int64_t offset, int64_t length) {
@@ -139,7 +136,7 @@ status_t DashPlayerDriver::prepare() {
 }
 
 status_t DashPlayerDriver::prepareAsync() {
-    status_t err = UNKNOWN_ERROR;
+    status_t err = (status_t)UNKNOWN_ERROR;
     if (mPlayer != NULL) {
         err = mPlayer->prepareAsync();
     }
@@ -252,7 +249,7 @@ status_t DashPlayerDriver::getCurrentPosition(int *msec) {
     if (mPositionUs < 0) {
         *msec = 0;
     } else {
-        *msec = (mPositionUs + 500ll) / 1000;
+        *msec = (int)((mPositionUs + 500ll) / 1000);
     }
 
     return OK;
@@ -264,7 +261,7 @@ status_t DashPlayerDriver::getDuration(int *msec) {
     if (mDurationUs < 0) {
         *msec = 0;
     } else {
-        *msec = (mDurationUs + 500ll) / 1000;
+        *msec = (int)((mDurationUs + 500ll) / 1000);
     }
 
     return OK;
@@ -288,12 +285,12 @@ status_t DashPlayerDriver::reset() {
     return OK;
 }
 
-status_t DashPlayerDriver::setLooping(int loop) {
+status_t DashPlayerDriver::setLooping(int /*loop*/) {
     return INVALID_OPERATION;
 }
 
 player_type DashPlayerDriver::playerType() {
-    return NU_PLAYER;
+    return DASH_PLAYER;
 }
 
 void DashPlayerDriver::setQCTimedTextListener(const bool val) {
@@ -318,13 +315,13 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
     switch (methodId) {
        case KEY_DASH_GET_ADAPTION_PROPERTIES:
         {
-          DPD_MSG_ERROR("calling KEY_DASH_GET_ADAPTION_PROPERTIES");
+          DPD_MSG_HIGH("calling KEY_DASH_GET_ADAPTION_PROPERTIES");
           ret = getParameter(methodId,reply);
           break;
         }
         case KEY_DASH_SET_ADAPTION_PROPERTIES:
         {
-          DPD_MSG_ERROR("calling KEY_DASH_SET_ADAPTION_PROPERTIES");
+          DPD_MSG_HIGH("calling KEY_DASH_SET_ADAPTION_PROPERTIES");
           int32_t val = 0;
           ret = setParameter(methodId,request);
           val = (ret == OK)? 1:0;
@@ -334,28 +331,28 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
        }
        case KEY_DASH_MPD_QUERY:
        {
-         DPD_MSG_ERROR("calling KEY_DASH_MPD_QUERY");
+         DPD_MSG_HIGH("calling KEY_DASH_MPD_QUERY");
          ret = getParameter(methodId,reply);
          break;
        }
        case KEY_DASH_QOE_EVENT:
-           DPD_MSG_ERROR("calling KEY_DASH_QOE_EVENT");
+           DPD_MSG_HIGH("calling KEY_DASH_QOE_EVENT");
            ret = setParameter(methodId,request);
            break;
 
        case KEY_DASH_QOE_PERIODIC_EVENT:
-           DPD_MSG_ERROR("calling KEY_DASH_QOE_PERIODIC_EVENT");
+           DPD_MSG_HIGH("calling KEY_DASH_QOE_PERIODIC_EVENT");
            ret = getParameter(methodId,reply);
            break;
 
        case KEY_DASH_REPOSITION_RANGE:
-           DPD_MSG_ERROR("calling KEY_DASH_REPOSITION_RANGE");
+           DPD_MSG_HIGH("calling KEY_DASH_REPOSITION_RANGE");
            ret = getParameter(methodId,reply);
            break;
 
        case KEY_DASH_SEEK_EVENT:
        {
-          DPD_MSG_ERROR("calling KEY_DASH_SEEK_EVENT seekTo()");
+          DPD_MSG_HIGH("calling KEY_DASH_SEEK_EVENT seekTo()");
           int32_t msec;
           ret = request.readInt32(&msec);
           if (ret != OK)
@@ -374,7 +371,7 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
 
        case KEY_DASH_PAUSE_EVENT:
        {
-          DPD_MSG_ERROR("calling KEY_DASH_PAUSE_EVENT pause()");
+          DPD_MSG_HIGH("calling KEY_DASH_PAUSE_EVENT pause()");
           ret = pause();
           int32_t val = (ret == OK)? 1:0;
           reply->setDataPosition(0);
@@ -384,7 +381,7 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
 
        case KEY_DASH_RESUME_EVENT:
        {
-          ALOGV("calling KEY_DASH_RESUME_EVENT pause()");
+          DPD_MSG_HIGH("calling KEY_DASH_RESUME_EVENT pause()");
           ret = start();
           int32_t val = (ret == OK)? 1:0;
           reply->setDataPosition(0);
@@ -394,7 +391,7 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
 
        case KEY_QCTIMEDTEXT_LISTENER:
        {
-         ALOGV("calling KEY_QCTIMEDTEXT_LISTENER");
+         DPD_MSG_HIGH("calling KEY_QCTIMEDTEXT_LISTENER");
 
          int32_t val = 0;
          ret = request.readInt32(&val);
@@ -416,7 +413,7 @@ status_t DashPlayerDriver::invoke(const Parcel &request, Parcel *reply) {
        {
          // Ignore the invoke call for INVOKE_ID_GET_TRACK_INFO with success return code
          // to avoid mediaplayer java exception
-         DPD_MSG_ERROR("Calling INVOKE_ID_GET_TRACK_INFO to invoke");
+         DPD_MSG_HIGH("Calling INVOKE_ID_GET_TRACK_INFO to invoke");
          ret = getParameter(methodId,reply);
          break;
        }
@@ -437,8 +434,7 @@ void DashPlayerDriver::setAudioSink(const sp<AudioSink> &audioSink) {
 }
 
 status_t DashPlayerDriver::setParameter(int key, const Parcel &request) {
-
-    status_t err = UNKNOWN_ERROR;
+    status_t err = (status_t)UNKNOWN_ERROR;
     if (mPlayer != NULL)
     {
         err = mPlayer->setParameter(key, request);
@@ -448,7 +444,7 @@ status_t DashPlayerDriver::setParameter(int key, const Parcel &request) {
 
 status_t DashPlayerDriver::getParameter(int key, Parcel *reply) {
 
-    status_t err = UNKNOWN_ERROR;
+    status_t err = (status_t)UNKNOWN_ERROR;
     if (mPlayer != NULL)
     {
         err = mPlayer->getParameter(key, reply);
@@ -457,7 +453,7 @@ status_t DashPlayerDriver::getParameter(int key, Parcel *reply) {
 }
 
 status_t DashPlayerDriver::getMetadata(
-        const media::Metadata::Filter& ids, Parcel *records) {
+        const media::Metadata::Filter& /*ids*/, Parcel * /*records*/) {
     return INVALID_OPERATION;
 }
 
