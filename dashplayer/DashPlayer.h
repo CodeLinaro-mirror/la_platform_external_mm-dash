@@ -67,7 +67,7 @@ struct DashPlayer : public AHandler {
 
     void setDataSource(const sp<IStreamSource> &source);
 
-    void setDataSource(
+    status_t  setDataSource(
             const char *url, const KeyedVector<String8, String8> *headers);
 
     void setDataSource(int fd, int64_t offset, int64_t length);
@@ -95,7 +95,6 @@ struct DashPlayer : public AHandler {
 
 public:
     struct DASHHTTPLiveSource;
-    struct WFDSource;
 
 protected:
     virtual ~DashPlayer();
@@ -151,7 +150,6 @@ private:
         kWhatSetDataSource              = '=DaS',
         kWhatSetVideoNativeWindow       = '=NaW',
         kWhatSetAudioSink               = '=AuS',
-        kWhatMoreDataQueued             = 'more',
         kWhatStart                      = 'strt',
         kWhatScanSources                = 'scan',
         kWhatVideoNotify                = 'vidN',
@@ -165,7 +163,6 @@ private:
         kWhatPrepareAsync               = 'pras',
         kWhatIsPrepareDone              = 'prdn',
         kWhatSourceNotify               = 'snfy',
-        kKeySmoothStreaming             = 'ESmS',  //bool (int32_t)
         kKeyEnableDecodeOrder           = 'EDeO',  //bool (int32_t)
     };
 
@@ -253,19 +250,6 @@ private:
     sp<AMessage> mSourceNotify;
     sp<AMessage> mQOENotify;
 
-    enum NuSourceType {
-        kHttpLiveSource = 0,
-        kHttpDashSource,
-        kRtspSource,
-        kStreamingSource,
-        kWfdSource,
-        kGenericSource,
-        kDefaultSource
-    };
-    NuSourceType mSourceType;
-
-    bool mIsSecureInputBuffers;
-
     int32_t mSRid;
 
     status_t instantiateDecoder(int track, sp<Decoder> *decoder);
@@ -285,7 +269,7 @@ private:
     void postScanSources();
 
     sp<Source> LoadCreateSource(const char * uri, const KeyedVector<String8,
-                                 String8> *headers, bool uidValid, uid_t uid, NuSourceType srcTyp);
+                                 String8> *headers, bool uidValid, uid_t uid);
 
     void postIsPrepareDone();
 
@@ -298,18 +282,9 @@ private:
 
     void processDeferredActions();
 
-    //void performSeek(int64_t seekTimeUs);
-    //void performDecoderFlush();
     void performDecoderShutdown(bool audio, bool video);
-    //void performReset();
     void performScanSources();
     void performSetSurface(const sp<NativeWindowWrapper> &wrapper);
-
-    struct QueueEntry {
-        sp<AMessage>  mMessageToBeConsumed;
-    };
-
-    List<QueueEntry> mDecoderMessageQueue;
 
     int mLogLevel;
     bool mTimedTextCEAPresent;

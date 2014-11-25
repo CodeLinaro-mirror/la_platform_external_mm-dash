@@ -15,7 +15,6 @@
  */
 
 #include <media/MediaPlayerInterface.h>
-
 #include <media/stagefright/foundation/ABase.h>
 
 namespace android {
