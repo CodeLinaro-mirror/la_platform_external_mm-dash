@@ -997,10 +997,9 @@ status_t DashCodec::setComponentRole(const char *mime) {
         OMX_PARAM_COMPONENTROLETYPE roleParams;
         InitOMXParams(&roleParams);
 
-        strncpy((char *)roleParams.cRole,
+        strlcpy((char *)roleParams.cRole,
                 role, OMX_MAX_STRINGNAME_SIZE - 1);
 
-        roleParams.cRole[OMX_MAX_STRINGNAME_SIZE - 1] = '\0';
 
         status_t err = mOMX->setParameter(
                 mNode, OMX_IndexParamStandardComponentRole,
