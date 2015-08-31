@@ -21,7 +21,6 @@
 //#define LOG_NDEBUG 0
 #define LOG_TAG "DASHFactory"
 #include <media/IMediaPlayer.h>
-#include <utils/Log.h>
 #include "DashPlayerDriver.h"
 #include "MediaPlayerFactory.h"
 
@@ -29,7 +28,7 @@ namespace android {
 
 class DashPlayerFactory : public MediaPlayerFactory::IFactory {
   public:
-    virtual float scoreFactory(const sp<IMediaPlayer>& client,
+    virtual float scoreFactory(const sp<IMediaPlayer>& /*client*/,
                                const char* url,
                                float /*curScore*/) {
         if (!strncasecmp("http://", url, 7)) {
@@ -43,13 +42,13 @@ class DashPlayerFactory : public MediaPlayerFactory::IFactory {
         return 0.0;
     }
 
-    virtual float scoreFactory(const sp<IMediaPlayer>& client,
-                               const sp<IStreamSource> &source,
-                               float curScore) {
+    virtual float scoreFactory(const sp<IMediaPlayer>& /*client*/,
+                               const sp<IStreamSource> & /*source*/,
+                               float /*curScore*/) {
         return 0.0;
     }
 
-    virtual sp<MediaPlayerBase> createPlayer() {
+    virtual sp<MediaPlayerBase> createPlayer(pid_t /*pid*/) {
         return new DashPlayerDriver;
     }
 };
